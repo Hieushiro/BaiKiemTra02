@@ -1,0 +1,228 @@
+//////form1.cs
+using System;
+using System.ComponentModel;
+using System.Windows.Forms;
+
+namespace bai1_03_12
+{
+    public partial class frmDeviceManager : Form
+    {
+
+        private BindingList<Device> _deviceList;
+
+        public frmDeviceManager()
+        {
+            InitializeComponent();
+        }
+
+        private void frmDeviceManager_Load(object sender, EventArgs e)
+        {
+            InitComboBox();
+            ConfigDataGridView();
+            InitDataAndBinding();
+            GenerateNewId();
+        }
+
+
+        private void InitComboBox()
+        {
+            cboCategory.Items.AddRange(new string[] {
+                "Điện thoại", "Laptop", "Máy tính bảng", "Phụ kiện", "Âm thanh"
+            });
+            cboCategory.SelectedIndex = -1; 
+        }
+
+        // 2. Cấu hình DataGridView hoàn toàn bằng code
+        private void ConfigDataGridView()
+        {
+            dgvDevices.AutoGenerateColumns = false;
+            dgvDevices.ReadOnly = true;
+            dgvDevices.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
+            dgvDevices.MultiSelect = false;
+            dgvDevices.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
+
+
+            dgvDevices.Columns.Clear();
+
+            dgvDevices.Columns.Add(new DataGridViewTextBoxColumn
+            {
+                Name = "colId",
+                HeaderText = "Mã TB",
+                DataPropertyName = "DeviceId",
+                FillWeight = 15 
+            });
+
+            dgvDevices.Columns.Add(new DataGridViewTextBoxColumn
+            {
+                Name = "colName",
+                HeaderText = "Tên thiết bị",
+                DataPropertyName = "DeviceName",
+                FillWeight = 35
+            });
+
+            dgvDevices.Columns.Add(new DataGridViewTextBoxColumn
+            {
+                Name = "colCategory",
+                HeaderText = "Loại thiết bị",
+                DataPropertyName = "Category",
+                FillWeight = 20
+            });
+
+            var colPrice = new DataGridViewTextBoxColumn
+            {
+                Name = "colPrice",
+                HeaderText = "Đơn giá",
+                DataPropertyName = "Price",
+                FillWeight = 18
+            };
+
+            colPrice.DefaultCellStyle.Format = "N0";
+            colPrice.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight;
+            dgvDevices.Columns.Add(colPrice);
+
+            var colQty = new DataGridViewTextBoxColumn
+            {
+                Name = "colQuantity",
+                HeaderText = "Tồn kho",
+                DataPropertyName = "Quantity",
+                FillWeight = 12
+            };
+            colQty.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleCenter;
+            dgvDevices.Columns.Add(colQty);
+        }
+
+
+        private void InitDataAndBinding()
+        {
+            _deviceList = new BindingList<Device>
+            {
+                new Device { DeviceId = "TB001", DeviceName = "iPhone 15 Pro Max", Category = "Điện thoại", Price = 29500000, Quantity = 15 },
+                new Device { DeviceId = "TB002", DeviceName = "MacBook Air M2", Category = "Laptop", Price = 24000000, Quantity = 8 }
+            };
+
+
+            bsDevices.DataSource = _deviceList;
+            dgvDevices.DataSource = bsDevices;
+
+            txtDeviceId.DataBindings.Add("Text", bsDevices, "DeviceId", true, DataSourceUpdateMode.Never);
+            txtDeviceName.DataBindings.Add("Text", bsDevices, "DeviceName", true, DataSourceUpdateMode.Never);
+            cboCategory.DataBindings.Add("Text", bsDevices, "Category", true, DataSourceUpdateMode.Never);
+            txtPrice.DataBindings.Add("Text", bsDevices, "Price", true, DataSourceUpdateMode.Never, "0", "N0");
+            numQuantity.DataBindings.Add("Value", bsDevices, "Quantity", true, DataSourceUpdateMode.Never);
+        }
+
+   
+        private void GenerateNewId()
+        {
+            txtDeviceId.Text = "TB" + DateTime.Now.ToString("mmss");
+        }
+
+   
+        private bool ValidateInput()
+        {
+            errProvider.Clear();
+            bool isValid = true;
+
+            if (string.IsNullOrWhiteSpace(txtDeviceName.Text))
+            {
+                errProvider.SetError(txtDeviceName, "Tên thiết bị không được để trống!");
+                isValid = false;
+            }
+
+            if (cboCategory.SelectedIndex == -1 && string.IsNullOrEmpty(cboCategory.Text))
+            {
+                errProvider.SetError(cboCategory, "Vui lòng chọn loại thiết bị!");
+                isValid = false;
+            }
+
+
+            string rawPrice = txtPrice.Text.Replace(",", "").Replace(".", "");
+            if (!decimal.TryParse(rawPrice, out decimal price) || price < 0)
+            {
+                errProvider.SetError(txtPrice, "Đơn giá phải là số hợp lệ và >= 0!");
+                isValid = false;
+            }
+
+            return isValid;
+        }
+
+
+        private void btnAdd_Click(object sender, EventArgs e)
+        {
+            if (!ValidateInput()) return;
+
+            decimal.TryParse(txtPrice.Text.Replace(",", "").Replace(".", ""), out decimal price);
+
+            Device newDevice = new Device
+            {
+                DeviceId = txtDeviceId.Text,
+                DeviceName = txtDeviceName.Text.Trim(),
+                Category = cboCategory.Text,
+                Price = price,
+                Quantity = (int)numQuantity.Value
+            };
+
+            _deviceList.Add(newDevice); 
+            bsDevices.MoveLast();    
+            MessageBox.Show("Thêm thiết bị thành công!", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+
+        private void btnUpdate_Click(object sender, EventArgs e)
+        {
+            if (bsDevices.Current == null) return;
+            if (!ValidateInput()) return;
+
+
+            Device currentDevice = (Device)bsDevices.Current;
+            decimal.TryParse(txtPrice.Text.Replace(",", "").Replace(".", ""), out decimal price);
+
+            currentDevice.DeviceName = txtDeviceName.Text.Trim();
+            currentDevice.Category = cboCategory.Text;
+            currentDevice.Price = price;
+            currentDevice.Quantity = (int)numQuantity.Value;
+
+ 
+            bsDevices.ResetCurrentItem();
+            MessageBox.Show("Cập nhật thành công!", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+
+        private void btnDelete_Click(object sender, EventArgs e)
+        {
+            if (bsDevices.Current == null) return;
+
+            DialogResult result = MessageBox.Show(
+                "Bạn có chắc chắn muốn xóa thiết bị này không?",
+                "Xác nhận xóa",
+                MessageBoxButtons.YesNo,
+                MessageBoxIcon.Warning);
+
+            if (result == DialogResult.Yes)
+            {
+                bsDevices.RemoveCurrent();
+            }
+        }
+
+        private void btnClear_Click(object sender, EventArgs e)
+        {
+            errProvider.Clear();
+            GenerateNewId();
+            txtDeviceName.Clear();
+            cboCategory.SelectedIndex = -1;
+            txtPrice.Text = "0";
+            numQuantity.Value = 0;
+            txtDeviceName.Focus();
+        }
+    }
+}
+///////device.cs
+namespace bai1_03_12
+{
+    public class Device
+    {
+        public string DeviceId { get; set; }
+        public string DeviceName { get; set; }
+        public string Category { get; set; }
+        public decimal Price { get; set; }
+        public int Quantity { get; set; }
+    }
+}
