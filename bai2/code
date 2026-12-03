@@ -1,0 +1,380 @@
+///////form1.cs
+using System;
+using System.ComponentModel;
+using System.Drawing;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Windows.Forms;
+
+namespace bai2_03_12
+{
+    public partial class frmInventoryManager : Form
+    {
+        private BindingList<Product> _productList;
+        private string _currentImagePath = string.Empty;
+
+        public frmInventoryManager()
+        {
+            InitializeComponent();
+        }
+
+        private void frmInventoryManager_Load(object sender, EventArgs e)
+        {
+            InitComboBox();
+            ConfigDataGridView();
+            InitDataAndBinding();
+            GenerateNewId();
+            UpdateStatusBar();
+        }
+
+        private void InitComboBox()
+        {
+            cboCategory.Items.AddRange(new string[] {
+                "Điện thoại", "Laptop", "Linh kiện PC", "Thiết bị mạng", "Phụ kiện"
+            });
+            cboCategory.SelectedIndex = -1;
+        }
+
+        // Cấu hình cột thủ công cho DataGridView (Chỉ hiện đường dẫn/tên file ảnh)
+        private void ConfigDataGridView()
+        {
+            dgvProducts.AutoGenerateColumns = false;
+            dgvProducts.ReadOnly = true;
+            dgvProducts.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
+            dgvProducts.MultiSelect = false;
+            dgvProducts.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
+            dgvProducts.Columns.Clear();
+
+            dgvProducts.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Mã SP", DataPropertyName = "ProductId", FillWeight = 12 });
+            dgvProducts.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Tên sản phẩm", DataPropertyName = "ProductName", FillWeight = 28 });
+            dgvProducts.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Danh mục", DataPropertyName = "Category", FillWeight = 15 });
+
+            var colPrice = new DataGridViewTextBoxColumn { HeaderText = "Đơn giá", DataPropertyName = "Price", FillWeight = 15 };
+            colPrice.DefaultCellStyle.Format = "N0";
+            colPrice.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight;
+            dgvProducts.Columns.Add(colPrice);
+
+            var colQty = new DataGridViewTextBoxColumn { HeaderText = "Tồn kho", DataPropertyName = "Quantity", FillWeight = 10 };
+            colQty.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleCenter;
+            dgvProducts.Columns.Add(colQty);
+
+            dgvProducts.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Đường dẫn ảnh", DataPropertyName = "ImagePath", FillWeight = 20 });
+        }
+
+        private void InitDataAndBinding()
+        {
+            _productList = new BindingList<Product>
+            {
+                new Product { ProductId = "SP001", ProductName = "Bàn phím cơ Keychron K2", Category = "Phụ kiện", Price = 1850000, Quantity = 20, ImagePath = "" },
+                new Product { ProductId = "SP002", ProductName = "Màn hình Dell UltraSharp 24", Category = "Linh kiện PC", Price = 5200000, Quantity = 10, ImagePath = "" }
+            };
+
+            bsProducts.DataSource = _productList;
+            dgvProducts.DataSource = bsProducts;
+
+            // Tự động cập nhật StatusStrip mỗi khi danh sách thêm/sửa/xóa
+            _productList.ListChanged += (s, e) => UpdateStatusBar();
+
+            // Binding 2 chiều
+            txtProductId.DataBindings.Add("Text", bsProducts, "ProductId", true, DataSourceUpdateMode.Never);
+            txtProductName.DataBindings.Add("Text", bsProducts, "ProductName", true, DataSourceUpdateMode.Never);
+            cboCategory.DataBindings.Add("Text", bsProducts, "Category", true, DataSourceUpdateMode.Never);
+            txtPrice.DataBindings.Add("Text", bsProducts, "Price", true, DataSourceUpdateMode.Never, "0", "N0");
+            numQuantity.DataBindings.Add("Value", bsProducts, "Quantity", true, DataSourceUpdateMode.Never);
+
+            // Khi chọn dòng trên Grid -> load ảnh tương ứng lên PictureBox
+            bsProducts.CurrentChanged += BsProducts_CurrentChanged;
+        }
+
+        private void BsProducts_CurrentChanged(object sender, EventArgs e)
+        {
+            if (bsProducts.Current is Product selected)
+            {
+                _currentImagePath = selected.ImagePath;
+                LoadImageSafe(_currentImagePath);
+            }
+        }
+
+        // Hàm load ảnh an toàn tránh lỗi khóa file hoặc file không tồn tại
+        private void LoadImageSafe(string path)
+        {
+            if (!string.IsNullOrEmpty(path) && File.Exists(path))
+            {
+                using (var tempImg = Image.FromFile(path))
+                {
+                    picProductImage.Image = new Bitmap(tempImg);
+                }
+            }
+            else
+            {
+                picProductImage.Image = null;
+            }
+        }
+
+        private void GenerateNewId()
+        {
+            txtProductId.Text = "SP" + DateTime.Now.ToString("mmss");
+        }
+
+        // 1. XỬ LÝ CHỌN ẢNH (OpenFileDialog)
+        private void btnChooseImage_Click(object sender, EventArgs e)
+        {
+            using (OpenFileDialog ofd = new OpenFileDialog())
+            {
+                ofd.Title = "Chọn hình ảnh sản phẩm";
+                ofd.Filter = "Image Files (*.jpg; *.png; *.bmp)|*.jpg;*.png;*.bmp";
+
+                if (ofd.ShowDialog() == DialogResult.OK)
+                {
+                    _currentImagePath = ofd.FileName;
+                    LoadImageSafe(_currentImagePath);
+                }
+            }
+        }
+
+        // 2. XUẤT FILE CSV (SaveFileDialog)
+        private void ExportToCsv()
+        {
+            if (_productList.Count == 0)
+            {
+                MessageBox.Show("Danh sách trống, không có dữ liệu để xuất!", "Cảnh báo", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            using (SaveFileDialog sfd = new SaveFileDialog())
+            {
+                sfd.Title = "Xuất báo cáo tồn kho (CSV)";
+                sfd.Filter = "CSV File (*.csv)|*.csv";
+                sfd.FileName = $"BaoCaoKho_{DateTime.Now:yyyyMMdd}.csv";
+
+                if (sfd.ShowDialog() == DialogResult.OK)
+                {
+                    try
+                    {
+                        StringBuilder sb = new StringBuilder();
+                        // Dòng tiêu đề cột
+                        sb.AppendLine("ProductId,ProductName,Category,Price,Quantity,ImagePath");
+
+                        foreach (var item in _productList)
+                        {
+                            // Thay dấu phẩy trong tên (nếu có) để tránh vỡ cột CSV
+                            string safeName = item.ProductName.Replace(",", " ");
+                            sb.AppendLine($"{item.ProductId},{safeName},{item.Category},{item.Price},{item.Quantity},{item.ImagePath}");
+                        }
+
+                        // Dùng UTF8 với BOM để mở bằng Excel không bị lỗi font tiếng Việt
+                        File.WriteAllText(sfd.FileName, sb.ToString(), new UTF8Encoding(true));
+                        MessageBox.Show("Xuất file CSV thành công!", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    }
+                    catch (Exception ex)
+                    {
+                        MessageBox.Show("Lỗi khi xuất file: " + ex.Message, "Lỗi", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    }
+                }
+            }
+        }
+
+        // 3. NHẬP FILE CSV (OpenFileDialog)
+        private void ImportFromCsv()
+        {
+            using (OpenFileDialog ofd = new OpenFileDialog())
+            {
+                ofd.Title = "Chọn file dữ liệu CSV để nhập";
+                ofd.Filter = "CSV File (*.csv)|*.csv";
+
+                if (ofd.ShowDialog() == DialogResult.OK)
+                {
+                    try
+                    {
+                        string[] lines = File.ReadAllLines(ofd.FileName, Encoding.UTF8);
+                        if (lines.Length <= 1) return;
+
+                        _productList.Clear();
+                        // Bỏ qua dòng 0 (tiêu đề), đọc từ dòng 1
+                        for (int i = 1; i < lines.Length; i++)
+                        {
+                            if (string.IsNullOrWhiteSpace(lines[i])) continue;
+                            string[] cols = lines[i].Split(',');
+
+                            if (cols.Length >= 5)
+                            {
+                                _productList.Add(new Product
+                                {
+                                    ProductId = cols[0].Trim(),
+                                    ProductName = cols[1].Trim(),
+                                    Category = cols[2].Trim(),
+                                    Price = decimal.TryParse(cols[3], out decimal p) ? p : 0,
+                                    Quantity = int.TryParse(cols[4], out int q) ? q : 0,
+                                    ImagePath = cols.Length >= 6 ? cols[5].Trim() : ""
+                                });
+                            }
+                        }
+                        MessageBox.Show($"Đã nhập thành công {_productList.Count} sản phẩm!", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    }
+                    catch (Exception ex)
+                    {
+                        MessageBox.Show("Lỗi đọc file CSV: " + ex.Message, "Lỗi", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    }
+                }
+            }
+        }
+
+        // 4. CẬP NHẬT STATUS STRIP & ĐỒNG HỒ THỜI GIAN THỰC
+        private void UpdateStatusBar()
+        {
+            int totalQty = _productList.Sum(p => p.Quantity);
+            decimal totalValue = _productList.Sum(p => p.Price * p.Quantity);
+
+            lblTotalQty.Text = $"Tổng SL tồn: {totalQty:N0}";
+            lblTotalValue.Text = $"Tổng giá trị kho: {totalValue:N0} VNĐ";
+        }
+
+        private void tmrClock_Tick(object sender, EventArgs e)
+        {
+            lblClock.Text = DateTime.Now.ToString("dd/MM/yyyy HH:mm:ss");
+        }
+        // 5. VALIDATION & CÁC NÚT CRUD
+        private bool ValidateInput()
+        {
+            errProvider.Clear();
+            bool valid = true;
+            if (string.IsNullOrWhiteSpace(txtProductName.Text))
+            {
+                errProvider.SetError(txtProductName, "Tên sản phẩm không được để trống!");
+                valid = false;
+            }
+            if (cboCategory.SelectedIndex == -1 && string.IsNullOrEmpty(cboCategory.Text))
+            {
+                errProvider.SetError(cboCategory, "Vui lòng chọn danh mục!");
+                valid = false;
+            }
+            string rawPrice = txtPrice.Text.Replace(",", "").Replace(".", "");
+            if (!decimal.TryParse(rawPrice, out decimal price) || price < 0)
+            {
+                errProvider.SetError(txtPrice, "Đơn giá phải >= 0!");
+                valid = false;
+            }
+            return valid;
+        }
+        private void btnAdd_Click(object sender, EventArgs e)
+        {
+            if (!ValidateInput()) return;
+            decimal.TryParse(txtPrice.Text.Replace(",", "").Replace(".", ""), out decimal price);
+            _productList.Add(new Product
+            {
+                ProductId = txtProductId.Text,
+                ProductName = txtProductName.Text.Trim(),
+                Category = cboCategory.Text,
+                Price = price,
+                Quantity = (int)numQuantity.Value,
+                ImagePath = _currentImagePath
+            });
+            bsProducts.MoveLast();
+        }
+        private void btnUpdate_Click(object sender, EventArgs e)
+        {
+            if (bsProducts.Current is Product current && ValidateInput())
+            {
+                decimal.TryParse(txtPrice.Text.Replace(",", "").Replace(".", ""), out decimal price);
+                current.ProductName = txtProductName.Text.Trim();
+                current.Category = cboCategory.Text;
+                current.Price = price;
+                current.Quantity = (int)numQuantity.Value;
+                current.ImagePath = _currentImagePath;
+                bsProducts.ResetCurrentItem();
+                UpdateStatusBar();
+                MessageBox.Show("Cập nhật thành công!", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+        }
+        private void btnDelete_Click(object sender, EventArgs e)
+        {
+            if (bsProducts.Current == null) return;
+            if (MessageBox.Show("Xóa sản phẩm này khỏi kho?", "Xác nhận", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
+            {
+                bsProducts.RemoveCurrent();
+            }
+        }
+        private void btnClear_Click(object sender, EventArgs e)
+        {
+            errProvider.Clear();
+            GenerateNewId();
+            txtProductName.Clear();
+            cboCategory.SelectedIndex = -1;
+            txtPrice.Text = "0";
+            numQuantity.Value = 0;
+            _currentImagePath = string.Empty;
+            picProductImage.Image = null;
+        }
+        // 6. GẮN SỰ KIỆN CHO MENUSTRIP, TOOLSTRIP VÀ ĐÓNG FORM
+        private void mnuImportCsv_Click(object sender, EventArgs e) => ImportFromCsv();
+        private void tsbImport_Click(object sender, EventArgs e) => ImportFromCsv();
+        private void mnuExportCsv_Click(object sender, EventArgs e) => ExportToCsv();
+        private void tsbExport_Click(object sender, EventArgs e) => ExportToCsv();
+        private void mnuExit_Click(object sender, EventArgs e) => this.Close();
+        private void tsbExit_Click(object sender, EventArgs e) => this.Close();
+        private void frmInventoryManager_FormClosing(object sender, FormClosingEventArgs e)
+        {
+            DialogResult res = MessageBox.Show("Bạn có chắc chắn muốn thoát chương trình không?", "Xác nhận thoát", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+            if (res == DialogResult.No)
+            {
+                e.Cancel = true; // Hủy lệnh đóng Form
+            }
+        }
+
+     
+
+        private void mnuOpen_Click(object sender, EventArgs e)
+        {
+            ImportFromCsv();
+        }
+
+        private void mnuSave_Click(object sender, EventArgs e)
+        {
+            ExportToCsv();
+        }
+
+        private void mnuExit_Click_1(object sender, EventArgs e)
+        {
+            this.Close();
+        }
+
+        private void mnuImportCsv_Click_1(object sender, EventArgs e)
+        {
+            ImportFromCsv();
+        }
+
+        private void mnuExportCsv_Click_1(object sender, EventArgs e)
+        {
+            ExportToCsv();
+        }
+
+        private void tsbImport_Click_1(object sender, EventArgs e)
+        {
+            ImportFromCsv();
+        }
+
+        private void tsbExport_Click_1(object sender, EventArgs e)
+        {
+            ExportToCsv();
+        }
+
+        private void tsbExit_Click_1(object sender, EventArgs e)
+        {
+            this.Close();
+        }
+    }
+}
+///////product.cs
+namespace bai2_03_12
+{
+    public class Product
+    {
+        public string ProductId { get; set; }
+        public string ProductName { get; set; }
+        public string Category { get; set; }
+        public decimal Price { get; set; }
+        public int Quantity { get; set; }
+        public string ImagePath { get; set; } // Lưu đường dẫn file ảnh
+    }
+}
