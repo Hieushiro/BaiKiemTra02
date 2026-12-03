@@ -1,0 +1,252 @@
+////form1.cs
+using System;
+using System.Linq;
+using System.Windows.Forms;
+
+namespace bai3_03_12
+{
+    public partial class frmMain : Form
+    {
+        public frmMain()
+        {
+            InitializeComponent();
+        }
+
+        // Hàm public để Form con bật/tắt ProgressBar của Form cha an toàn
+        public void SetProgressBar(bool isLoading)
+        {
+            if (this.InvokeRequired)
+            {
+                this.Invoke(new Action(() => SetProgressBar(isLoading)));
+                return;
+            }
+            prgMain.Visible = isLoading;
+        }
+
+        // Scenario A: Hàm dùng chung kiểm tra Form con đã mở chưa
+        private void OpenChildForm<T>() where T : Form, new()
+        {
+            // Tìm xem trong danh sách MdiChildren đã có Form kiểu T chưa
+            Form existingForm = this.MdiChildren.FirstOrDefault(f => f is T);
+
+            if (existingForm != null)
+            {
+                // Nếu đã mở -> đưa lên trên cùng
+                if (existingForm.WindowState == FormWindowState.Minimized)
+                    existingForm.WindowState = FormWindowState.Normal;
+                existingForm.Activate();
+            }
+            else
+            {
+                // Nếu chưa mở -> khởi tạo mới và nhúng vào Form cha
+                T newForm = new T();
+                newForm.MdiParent = this;
+                newForm.Show();
+            }
+        }
+
+        // --- CÁC SỰ KIỆN MENU ---
+        private void mnuProduct_Click(object sender, EventArgs e)
+        {
+            OpenChildForm<frmProductCatalog>();
+        }
+
+        private void mnuInventory_Click(object sender, EventArgs e)
+        {
+            // Tạm dùng chung frmProductCatalog hoặc bạn có thể tạo thêm Form thứ 3
+            OpenChildForm<frmProductCatalog>();
+        }
+
+        private void mnuReport_Click(object sender, EventArgs e)
+        {
+            OpenChildForm<frmAsyncReport>();
+        }
+
+        // Sắp xếp cửa sổ MDI
+        private void mnuCascade_Click(object sender, EventArgs e) => this.LayoutMdi(MdiLayout.Cascade);
+        private void mnuTileH_Click(object sender, EventArgs e) => this.LayoutMdi(MdiLayout.TileHorizontal);
+        private void mnuTileV_Click(object sender, EventArgs e) => this.LayoutMdi(MdiLayout.TileVertical);
+
+        private void mnuLogout_Click(object sender, EventArgs e)
+        {
+            // Đóng toàn bộ Form con đang mở
+            foreach (Form child in this.MdiChildren)
+            {
+                child.Close();
+            }
+            lblCurrentUser.Text = "Người dùng: Chưa đăng nhập";
+            MessageBox.Show("Đã đăng xuất hệ thống!", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+
+        private void mnuExit_Click(object sender, EventArgs e)
+        {
+            Application.Exit();
+        }
+    }
+}
+//////productcatorlog.cs
+using System;
+using System.Windows.Forms;
+using System.Xml.Linq;
+
+namespace bai3_03_12
+{
+    public partial class frmProductCatalog : Form
+    {
+        public frmProductCatalog()
+        {
+            InitializeComponent();
+        }
+
+        private void frmProductCatalog_Load(object sender, EventArgs e)
+        {
+            dgvCatalog.Columns.Clear();
+            dgvCatalog.Columns.Add("Id", "Mã SP");
+            dgvCatalog.Columns.Add("Name", "Tên sản phẩm");
+            dgvCatalog.Columns.Add("Price", "Giá bán");
+
+            dgvCatalog.Rows.Add("SP01", "Sữa tươi Vinamilk", "32,000");
+            dgvCatalog.Rows.Add("SP02", "Mì Hảo Hảo Tôm Chua Cay", "4,500");
+        }
+        private void btnAdd_Click(object sender, EventArgs e)
+        {
+            dgvCatalog.Rows.Add(txtId.Text, txtName.Text, txtPrice.Text);
+        }
+    }
+}
+//////asyncreport.cs
+using System;
+using System.Collections.Generic;
+using System.Data;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+
+namespace bai3_03_12
+{
+    public partial class frmAsyncReport : Form
+    {
+        private CancellationTokenSource _cts; // Dùng để dừng tiến trình ngầm khi đóng Form
+        private int _orderCount = 120;
+
+        public frmAsyncReport()
+        {
+            InitializeComponent();
+        }
+
+        private void frmAsyncReport_Load(object sender, EventArgs e)
+        {
+            SetupGrid();
+            StartBackgroundSync(); // Kích hoạt luồng chạy ngầm (Scenario C)
+        }
+
+        private void SetupGrid()
+        {
+            dgvReport.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
+            dgvReport.Columns.Clear();
+            dgvReport.Columns.Add("Time", "Thời gian ghi nhận");
+            dgvReport.Columns.Add("Source", "Nguồn dữ liệu");
+            dgvReport.Columns.Add("Revenue", "Doanh thu (VNĐ)");
+        }
+
+        // =========================================================================
+        // SCENARIO B: TẢI BÁO CÁO BẤT ĐỒNG BỘ (ASYNC / AWAIT) KHÔNG ĐƠ GIAO DIỆN
+        // =========================================================================
+        private async void btnLoadReport_Click(object sender, EventArgs e)
+        {
+            // Khóa nút bấm tránh click đúp nhiều lần
+            btnLoadReport.Enabled = false;
+            lblStatus.Text = "Trạng thái: Đang truy xuất dữ liệu lớn (4 giây)... Bạn vẫn có thể kéo Form!";
+
+            // Bật ProgressBar trên Form Cha
+            frmMain parentForm = this.MdiParent as frmMain;
+            parentForm?.SetProgressBar(true);
+
+            try
+            {
+                // Đẩy tác vụ nặng xuống Thread phụ bằng Task.Run và chờ (await) không block UI
+                List<string[]> reportData = await Task.Run(() => HeavyDatabaseCalculation());
+
+                // Sau khi await xong, code tự động quay về UI Thread -> cập nhật Grid an toàn
+                dgvReport.Rows.Clear();
+                foreach (var row in reportData)
+                {
+                    dgvReport.Rows.Add(row);
+                }
+
+                lblStatus.Text = $"Trạng thái: Hoàn tất tải {reportData.Count} bản ghi lúc {DateTime.Now:HH:mm:ss}!";
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show("Lỗi tải báo cáo: " + ex.Message);
+            }
+            finally
+            {
+                // Tắt ProgressBar trên Form Cha và mở lại nút
+                parentForm?.SetProgressBar(false);
+                btnLoadReport.Enabled = true;
+            }
+        }
+
+        // Giả lập hàm tính toán nặng tốn 4 giây trên Background Thread
+        private List<string[]> HeavyDatabaseCalculation()
+        {
+            Thread.Sleep(4000); // Giả lập truy vấn CSDL chậm 4 giây
+
+            Random rnd = new Random();
+            var list = new List<string[]>();
+            for (int i = 1; i <= 5; i++)
+            {
+                decimal rev = rnd.Next(15, 95) * 1000000;
+                list.Add(new string[] {
+                    DateTime.Now.ToString("dd/MM/yyyy HH:mm:ss"),
+                    $"Chi nhánh Siêu thị số {i}",
+                    rev.ToString("N0")
+                });
+            }
+            return list;
+        }
+
+        // =========================================================================
+        // SCENARIO C: TIẾN TRÌNH CHẠY NGẦM & CẬP NHẬT UI AN TOÀN (THIS.INVOKE)
+        // =========================================================================
+        private void StartBackgroundSync()
+        {
+            _cts = new CancellationTokenSource();
+            CancellationToken token = _cts.Token;
+
+            // Chạy một vòng lặp ngầm trên ThreadPool
+            Task.Run(async () =>
+            {
+                Random rnd = new Random();
+                while (!token.IsCancellationRequested)
+                {
+                    await Task.Delay(2000, token); // Nghỉ 2 giây mỗi lần quét
+
+                    // Giả lập có thêm đơn hàng mới từ hệ thống online
+                    int newOrders = rnd.Next(1, 5);
+                    _orderCount += newOrders;
+                    string syncTime = DateTime.Now.ToString("HH:mm:ss");
+
+                    // BẮT BUỘC: Kiểm tra InvokeRequired và dùng this.Invoke() để cập nhật UI
+                    if (!this.IsDisposed && this.IsHandleCreated)
+                    {
+                        if (this.InvokeRequired)
+                        {
+                            this.Invoke(new Action(() =>
+                            {
+                                lblLiveSync.Text = $"[Live Sync {syncTime}] Tổng đơn hàng toàn hệ thống: {_orderCount} (+{newOrders} đơn mới)";
+                            }));
+                        }
+                    }
+                }
+            }, token);
+        }
+
+        // Dọn dẹp luồng chạy ngầm khi đóng Form con để tránh lỗi ObjectDisposedException
+        private void frmAsyncReport_FormClosing(object sender, FormClosingEventArgs e)
+        {
+            _cts?.Cancel();
+        }
+    }
+}
